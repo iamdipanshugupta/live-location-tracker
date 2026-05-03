@@ -1,0 +1,844 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LiveTrack — Real-Time Location</title>
+
+    <!-- Leaflet CSS -->
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    />
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap"
+      rel="stylesheet"
+    />
+
+    <style>
+      :root {
+        --bg: #0a0b0e;
+        --surface: #13151a;
+        --surface2: #1c1f27;
+        --border: #252830;
+        --accent: #00e5a0;
+        --accent2: #005fff;
+        --warn: #ff6b35;
+        --text: #e8eaf0;
+        --text-muted: #6b7280;
+        --radius: 12px;
+        --shadow: 0 4px 24px rgba(0, 0, 0, 0.5);
+      }
+
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+
+      body {
+        font-family: 'Syne', sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      /* ─── Top Bar ─────────────────────────────────────────── */
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 20px;
+        height: 56px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        flex-shrink: 0;
+        gap: 16px;
+        z-index: 1000;
+      }
+
+      .logo {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 1.1rem;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+
+      .logo-dot {
+        width: 10px; height: 10px;
+        background: var(--accent);
+        border-radius: 50%;
+        animation: pulse 2s ease-in-out infinite;
+      }
+
+      @keyframes pulse {
+        0%, 100% { box-shadow: 0 0 0 0 rgba(0, 229, 160, 0.4); }
+        50% { box-shadow: 0 0 0 8px rgba(0, 229, 160, 0); }
+      }
+
+      .status-pill {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 12px;
+        border-radius: 999px;
+        font-family: 'Space Mono', monospace;
+        font-size: 0.7rem;
+        background: var(--surface2);
+        border: 1px solid var(--border);
+        color: var(--text-muted);
+        transition: all 0.3s;
+      }
+
+      .status-pill.connected { border-color: var(--accent); color: var(--accent); }
+      .status-pill.disconnected { border-color: var(--warn); color: var(--warn); }
+
+      .status-dot {
+        width: 6px; height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+
+      .topbar-right {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-shrink: 0;
+      }
+
+      /* ─── Auth Panel ──────────────────────────────────────── */
+      #auth-screen {
+        position: fixed;
+        inset: 0;
+        background: var(--bg);
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .auth-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 48px 40px;
+        max-width: 400px;
+        width: 90%;
+        text-align: center;
+        box-shadow: var(--shadow);
+        animation: slideUp 0.4s ease;
+      }
+
+      @keyframes slideUp {
+        from { opacity: 0; transform: translateY(20px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+
+      .auth-icon {
+        font-size: 3rem;
+        margin-bottom: 20px;
+      }
+
+      .auth-card h1 {
+        font-size: 1.8rem;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        margin-bottom: 8px;
+      }
+
+      .auth-card p {
+        color: var(--text-muted);
+        font-size: 0.9rem;
+        margin-bottom: 32px;
+        line-height: 1.6;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 12px 24px;
+        border-radius: var(--radius);
+        font-family: 'Syne', sans-serif;
+        font-size: 0.95rem;
+        font-weight: 600;
+        cursor: pointer;
+        border: none;
+        transition: all 0.2s;
+        text-decoration: none;
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        color: #000;
+        width: 100%;
+      }
+
+      .btn-primary:hover { filter: brightness(1.1); transform: translateY(-1px); }
+
+      .btn-ghost {
+        background: transparent;
+        color: var(--text);
+        border: 1px solid var(--border);
+        padding: 8px 16px;
+        font-size: 0.85rem;
+      }
+
+      .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+      /* ─── Map Layout ──────────────────────────────────────── */
+      .main-layout {
+        display: flex;
+        flex: 1;
+        overflow: hidden;
+      }
+
+      #map {
+        flex: 1;
+        z-index: 1;
+      }
+
+      /* ─── Side Panel ──────────────────────────────────────── */
+      .sidebar {
+        width: 280px;
+        flex-shrink: 0;
+        background: var(--surface);
+        border-left: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      .sidebar-header {
+        padding: 16px 20px;
+        border-bottom: 1px solid var(--border);
+        font-weight: 600;
+        font-size: 0.85rem;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .user-count {
+        background: var(--accent);
+        color: #000;
+        border-radius: 999px;
+        padding: 1px 8px;
+        font-size: 0.75rem;
+        font-weight: 700;
+        font-family: 'Space Mono', monospace;
+        transition: all 0.3s;
+      }
+
+      .user-list {
+        flex: 1;
+        overflow-y: auto;
+        padding: 8px;
+      }
+
+      .user-list::-webkit-scrollbar { width: 4px; }
+      .user-list::-webkit-scrollbar-track { background: transparent; }
+      .user-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+      .user-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 12px;
+        border-radius: var(--radius);
+        cursor: pointer;
+        transition: background 0.15s;
+        animation: itemIn 0.3s ease;
+      }
+
+      @keyframes itemIn {
+        from { opacity: 0; transform: translateX(10px); }
+        to { opacity: 1; transform: translateX(0); }
+      }
+
+      .user-item:hover { background: var(--surface2); }
+      .user-item.is-me { border-left: 2px solid var(--accent); padding-left: 10px; }
+
+      .user-avatar {
+        width: 36px; height: 36px;
+        border-radius: 50%;
+        object-fit: cover;
+        background: var(--surface2);
+        border: 2px solid var(--border);
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 0.85rem;
+        color: var(--text-muted);
+      }
+
+      .user-avatar.me-avatar { border-color: var(--accent); }
+
+      .user-info { flex: 1; min-width: 0; }
+
+      .user-name {
+        font-weight: 600;
+        font-size: 0.9rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .user-coords {
+        font-family: 'Space Mono', monospace;
+        font-size: 0.65rem;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin-top: 2px;
+      }
+
+      .user-live-dot {
+        width: 8px; height: 8px;
+        border-radius: 50%;
+        background: var(--accent);
+        flex-shrink: 0;
+        animation: pulse 2s infinite;
+      }
+
+      /* ─── My Location Panel ───────────────────────────────── */
+      .location-panel {
+        padding: 16px;
+        border-top: 1px solid var(--border);
+        background: var(--surface2);
+      }
+
+      .location-label {
+        font-size: 0.7rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--text-muted);
+        margin-bottom: 8px;
+      }
+
+      .location-coords {
+        font-family: 'Space Mono', monospace;
+        font-size: 0.75rem;
+        color: var(--accent);
+        margin-bottom: 12px;
+        min-height: 1.2em;
+      }
+
+      .share-toggle {
+        width: 100%;
+        background: var(--surface);
+        color: var(--text-muted);
+        border: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 10px;
+        border-radius: var(--radius);
+        font-family: 'Syne', sans-serif;
+        font-size: 0.85rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s;
+      }
+
+      .share-toggle.sharing {
+        background: rgba(0, 229, 160, 0.1);
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      /* ─── Toast Notifications ─────────────────────────────── */
+      #toast-container {
+        position: fixed;
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 9998;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        align-items: center;
+      }
+
+      .toast {
+        background: var(--surface2);
+        border: 1px solid var(--border);
+        color: var(--text);
+        padding: 10px 18px;
+        border-radius: var(--radius);
+        font-size: 0.85rem;
+        font-family: 'Space Mono', monospace;
+        animation: toastIn 0.3s ease forwards;
+        box-shadow: var(--shadow);
+        white-space: nowrap;
+      }
+
+      .toast.error { border-color: var(--warn); color: var(--warn); }
+      .toast.success { border-color: var(--accent); color: var(--accent); }
+
+      @keyframes toastIn {
+        from { opacity: 0; transform: translateY(10px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+
+      /* ─── Leaflet Overrides ───────────────────────────────── */
+      .leaflet-container { background: #1a1c22 !important; }
+
+      .leaflet-tile { filter: brightness(0.6) saturate(0.4) hue-rotate(200deg); }
+
+      .custom-marker {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        border-radius: 50% 50% 50% 0;
+        transform: rotate(-45deg);
+        border: 2px solid;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+        transition: transform 0.3s ease;
+      }
+
+      .custom-marker-inner {
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        transform: rotate(45deg);
+        background-size: cover;
+        background-position: center;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.7rem;
+        font-weight: 700;
+        font-family: 'Syne', sans-serif;
+        overflow: hidden;
+      }
+
+      .leaflet-popup-content-wrapper {
+        background: var(--surface) !important;
+        border: 1px solid var(--border) !important;
+        color: var(--text) !important;
+        border-radius: var(--radius) !important;
+        box-shadow: var(--shadow) !important;
+      }
+
+      .leaflet-popup-tip { background: var(--surface) !important; }
+      .leaflet-popup-content { margin: 12px 16px !important; font-family: 'Syne', sans-serif; }
+
+      /* ─── Responsive ──────────────────────────────────────── */
+      @media (max-width: 640px) {
+        .sidebar { width: 220px; }
+      }
+    </style>
+  </head>
+
+  <body>
+    <!-- Auth Screen -->
+    <div id="auth-screen">
+      <div class="auth-card">
+        <div class="auth-icon">🌍</div>
+        <h1>LiveTrack</h1>
+        <p>
+          Real-time location sharing with friends and teammates.
+          Log in to share your location and see others on the map.
+        </p>
+        <a href="/auth/login" class="btn btn-primary">
+          <svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+          </svg>
+          Sign In to Track
+        </a>
+      </div>
+    </div>
+
+    <!-- Top Bar -->
+    <div class="topbar">
+      <div class="logo">
+        <div class="logo-dot"></div>
+        LiveTrack
+      </div>
+      <div id="connection-status" class="status-pill disconnected">
+        <div class="status-dot"></div>
+        <span>Connecting…</span>
+      </div>
+      <div class="topbar-right">
+        <span id="user-display" style="font-size:0.85rem; color:var(--text-muted);"></span>
+        <a href="/auth/logout" class="btn btn-ghost">Sign out</a>
+      </div>
+    </div>
+
+    <!-- Main -->
+    <div class="main-layout">
+      <div id="map"></div>
+
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          Live Users
+          <span class="user-count" id="user-count">0</span>
+        </div>
+        <div class="user-list" id="user-list"></div>
+        <div class="location-panel">
+          <div class="location-label">My Position</div>
+          <div class="location-coords" id="my-coords">—</div>
+          <button class="share-toggle" id="share-btn" disabled>
+            <svg width="14" height="14" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>
+            </svg>
+            <span id="share-label">Requesting location…</span>
+          </button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Toast container -->
+    <div id="toast-container"></div>
+
+    <!-- Scripts -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin=""
+    ></script>
+    <script src="/socket.io/socket.io.js"></script>
+
+    <script>
+      // ── Config & State ────────────────────────────────────────────────────
+      let me = null;
+      let socket = null;
+      let sharing = false;
+      let watchId = null;
+      let locationUpdateInterval = 5000;
+      let staleTimeout = 30000;
+      let intervalHandle = null;
+
+      const remoteUsers = new Map(); // userId → { marker, name, avatar, lastSeen }
+
+      // ── Helpers ───────────────────────────────────────────────────────────
+      function toast(msg, type = '') {
+        const el = document.createElement('div');
+        el.className = `toast ${type}`;
+        el.textContent = msg;
+        document.getElementById('toast-container').appendChild(el);
+        setTimeout(() => el.remove(), 3500);
+      }
+
+      function initials(name) {
+        return name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2);
+      }
+
+      function coordsStr(lat, lng) {
+        return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+      }
+
+      // ── Map Setup ─────────────────────────────────────────────────────────
+      const map = L.map('map', { zoomControl: false }).setView([20, 0], 3);
+
+      L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; <a href="https://carto.com/">CARTO</a>',
+        maxZoom: 19,
+      }).addTo(map);
+
+      // ── Marker Factory ────────────────────────────────────────────────────
+      function makeMarkerIcon(name, avatar, isMe) {
+        const color = isMe ? '#00e5a0' : '#005fff';
+        const initStr = initials(name || '?');
+
+        const inner = avatar
+          ? `<img src="${avatar}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" onerror="this.style.display='none';this.parentNode.textContent='${initStr}'" />`
+          : initStr;
+
+        const html = `
+          <div class="custom-marker" style="border-color:${color};background:${color}22;">
+            <div class="custom-marker-inner" style="background:${color}33;color:${color};">${inner}</div>
+          </div>`;
+
+        return L.divIcon({
+          html,
+          className: '',
+          iconSize: [36, 36],
+          iconAnchor: [18, 36],
+          popupAnchor: [0, -36],
+        });
+      }
+
+      // ── Sidebar User List ─────────────────────────────────────────────────
+      function renderUserList() {
+        const list = document.getElementById('user-list');
+        list.innerHTML = '';
+
+        let count = 0;
+
+        // My own entry
+        if (me) {
+          const div = document.createElement('div');
+          div.className = 'user-item is-me';
+          div.innerHTML = `
+            <div class="user-avatar me-avatar" style="border-color:var(--accent);">
+              ${me.avatar
+                ? `<img src="${me.avatar}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;" />`
+                : initials(me.name || '?')}
+            </div>
+            <div class="user-info">
+              <div class="user-name">${me.name} <span style="font-size:0.7rem;color:var(--text-muted)">(you)</span></div>
+              <div class="user-coords" id="my-sidebar-coords">—</div>
+            </div>
+            ${sharing ? '<div class="user-live-dot"></div>' : ''}
+          `;
+          list.appendChild(div);
+          count++;
+        }
+
+        for (const [userId, info] of remoteUsers) {
+          if (!info.lat) continue;
+          count++;
+          const div = document.createElement('div');
+          div.className = 'user-item';
+          div.onclick = () => {
+            map.flyTo([info.lat, info.lng], 15, { duration: 1.2 });
+            info.marker.openPopup();
+          };
+          div.innerHTML = `
+            <div class="user-avatar">
+              ${info.avatar
+                ? `<img src="${info.avatar}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;" />`
+                : initials(info.name || '?')}
+            </div>
+            <div class="user-info">
+              <div class="user-name">${info.name || userId.slice(0, 12)}</div>
+              <div class="user-coords">${coordsStr(info.lat, info.lng)}</div>
+            </div>
+            <div class="user-live-dot"></div>
+          `;
+          list.appendChild(div);
+        }
+
+        document.getElementById('user-count').textContent = count;
+      }
+
+      // ── Auth Check ────────────────────────────────────────────────────────
+      async function checkAuth() {
+        const res = await fetch('/auth/me');
+        const data = await res.json();
+        return data;
+      }
+
+      // ── Socket.IO ─────────────────────────────────────────────────────────
+      function connectSocket() {
+        socket = io({ autoConnect: true, reconnectionDelay: 1000 });
+
+        socket.on('connect', () => {
+          document.getElementById('connection-status').className = 'status-pill connected';
+          document.getElementById('connection-status').innerHTML =
+            '<div class="status-dot"></div><span>Connected</span>';
+        });
+
+        socket.on('disconnect', (reason) => {
+          document.getElementById('connection-status').className = 'status-pill disconnected';
+          document.getElementById('connection-status').innerHTML =
+            '<div class="status-dot"></div><span>Reconnecting…</span>';
+          toast('Connection lost — reconnecting…', 'error');
+        });
+
+        socket.on('connect_error', (err) => {
+          if (err.message === 'Authentication required. Connect after logging in.') {
+            window.location.href = '/auth/login';
+          }
+        });
+
+        // Snapshot of all existing users when we first connect
+        socket.on('server:snapshot', (snapshot) => {
+          for (const u of snapshot) {
+            addOrUpdateRemoteUser(u);
+          }
+          renderUserList();
+        });
+
+        // Live location update from Kafka consumer
+        socket.on('server:location:update', (data) => {
+          if (data.userId === me?.id) return; // skip our own updates echoed back
+          addOrUpdateRemoteUser(data);
+          renderUserList();
+        });
+
+        // User left / stale removed
+        socket.on('server:user:left', ({ userId }) => {
+          const info = remoteUsers.get(userId);
+          if (info?.marker) map.removeLayer(info.marker);
+          remoteUsers.delete(userId);
+          renderUserList();
+          toast(`${info?.name || userId.slice(0, 8)} left`, '');
+        });
+
+        // Server-side validation errors
+        socket.on('server:error', ({ code, message }) => {
+          console.warn('[server:error]', code, message);
+          toast(`⚠ ${message}`, 'error');
+        });
+      }
+
+      function addOrUpdateRemoteUser(data) {
+        const { userId, name, avatar, latitude, longitude, timestamp } = data;
+
+        if (remoteUsers.has(userId)) {
+          const info = remoteUsers.get(userId);
+          info.lat = latitude;
+          info.lng = longitude;
+          info.lastSeen = timestamp;
+          info.marker.setLatLng([latitude, longitude]);
+          info.marker.setIcon(makeMarkerIcon(name || info.name, avatar || info.avatar, false));
+        } else {
+          const marker = L.marker([latitude, longitude], {
+            icon: makeMarkerIcon(name, avatar, false),
+          })
+            .addTo(map)
+            .bindPopup(
+              `<b>${name || 'Unknown'}</b><br/><span style="font-family:monospace;font-size:0.75rem;color:var(--text-muted)">${coordsStr(latitude, longitude)}</span>`,
+            );
+
+          remoteUsers.set(userId, { name, avatar, lat: latitude, lng: longitude, lastSeen: timestamp, marker });
+          toast(`📍 ${name || 'Someone'} is on the map`, 'success');
+        }
+      }
+
+      // ── Location Sharing ──────────────────────────────────────────────────
+      let myMarker = null;
+      let lastLat = null, lastLng = null;
+
+      function sendLocation(lat, lng) {
+        lastLat = lat;
+        lastLng = lng;
+
+        document.getElementById('my-coords').textContent = coordsStr(lat, lng);
+        const sideCoords = document.getElementById('my-sidebar-coords');
+        if (sideCoords) sideCoords.textContent = coordsStr(lat, lng);
+
+        if (!myMarker) {
+          myMarker = L.marker([lat, lng], { icon: makeMarkerIcon(me.name, me.avatar, true), zIndexOffset: 1000 })
+            .addTo(map)
+            .bindPopup('<b>You</b>');
+          map.flyTo([lat, lng], 14, { duration: 1.5 });
+        } else {
+          myMarker.setLatLng([lat, lng]);
+        }
+
+        if (socket?.connected) {
+          socket.emit('client:location:update', { latitude: lat, longitude: lng });
+        }
+      }
+
+      function startSharing() {
+        if (sharing) return;
+        sharing = true;
+
+        document.getElementById('share-btn').className = 'share-toggle sharing';
+        document.getElementById('share-label').textContent = 'Sharing location…';
+
+        // Use watchPosition for continuous updates
+        if ('geolocation' in navigator) {
+          // First immediate get
+          navigator.geolocation.getCurrentPosition(
+            (pos) => sendLocation(pos.coords.latitude, pos.coords.longitude),
+            (err) => toast('Location error: ' + err.message, 'error'),
+            { enableHighAccuracy: true, timeout: 10000 },
+          );
+
+          // Then interval-based polling (more reliable cross-browser)
+          intervalHandle = setInterval(() => {
+            navigator.geolocation.getCurrentPosition(
+              (pos) => sendLocation(pos.coords.latitude, pos.coords.longitude),
+              (err) => console.warn('Geolocation poll error:', err.message),
+              { enableHighAccuracy: true, timeout: 10000 },
+            );
+          }, locationUpdateInterval);
+        } else {
+          toast('Geolocation not available in this browser', 'error');
+          stopSharing();
+        }
+
+        renderUserList();
+      }
+
+      function stopSharing() {
+        sharing = false;
+        if (intervalHandle) clearInterval(intervalHandle);
+        if (watchId) navigator.geolocation.clearWatch(watchId);
+        document.getElementById('share-btn').className = 'share-toggle';
+        document.getElementById('share-label').textContent = 'Start sharing location';
+        renderUserList();
+      }
+
+      document.getElementById('share-btn').addEventListener('click', () => {
+        if (sharing) stopSharing();
+        else startSharing();
+      });
+
+      // ── App Init ──────────────────────────────────────────────────────────
+      async function init() {
+        // Load server config
+        try {
+          const cfgRes = await fetch('/config');
+          const cfg = await cfgRes.json();
+          locationUpdateInterval = cfg.locationUpdateInterval || 5000;
+          staleTimeout = cfg.staleTimeout || 30000;
+        } catch (_) {}
+
+        // Check authentication
+        const { authenticated, user } = await checkAuth();
+
+        if (!authenticated) {
+          document.getElementById('auth-screen').style.display = 'flex';
+          return;
+        }
+
+        // Hide auth screen, show app
+        document.getElementById('auth-screen').style.display = 'none';
+        me = user;
+
+        document.getElementById('user-display').textContent = me.name;
+        document.getElementById('share-btn').disabled = false;
+        document.getElementById('share-label').textContent = 'Start sharing location';
+
+        renderUserList();
+
+        // Connect socket (session cookie auth happens server-side)
+        connectSocket();
+
+        // Auto-request location permission
+        if ('geolocation' in navigator) {
+          navigator.permissions?.query({ name: 'geolocation' }).then((result) => {
+            if (result.state === 'granted') {
+              startSharing();
+            } else if (result.state === 'prompt') {
+              toast('Click "Start sharing location" to appear on the map', '');
+            } else {
+              toast('Location permission denied. Enable it in browser settings.', 'error');
+            }
+          }).catch(() => {
+            // permissions API not available; just let user click
+          });
+        }
+      }
+
+      window.addEventListener('load', init);
+    </script>
+  </body>
+</html>
